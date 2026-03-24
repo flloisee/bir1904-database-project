@@ -8,10 +8,7 @@
 | Column | Data Type | Nullable | Description |
 | --- | --- | --- | --- |
 | tin_id (PK) | VARCHAR(15) | No | Unique Taxpayer Identification Number. |
-| last_name | VARCHAR(50) | No | Legal surname. |
-| first_name | VARCHAR(50) | No | Legal given name. |
-| middle_name | VARCHAR(50) | Yes | Legal middle name. |
-| suffix | VARCHAR(10) | Yes | Name extensions (Jr., III). |
+| taxpayer_name | VARCHAR(50) | No | Legal full name. |
 | gender | CHAR(1) | No | M or F. |
 | civil_status | VARCHAR(20) | No | Single, Married, Widowed, etc. |
 | birth_date | DATE | No | Full date of birth. |
