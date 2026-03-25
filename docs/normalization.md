@@ -12,7 +12,7 @@
 
 ## Partial Dependencies
 
-| tin_id → | reg_date | rdo_code | taxpayer_type | taxpayer_name | birth_date | birth_place | local_address | gender | civil_status | contact_no | email | mother_name | father_name | spouse_employment | spouse_name | spouse_tin | purpose | agent_tin | agent_rdo | agent_address | agent_contact | agent_email |
+| tin_id → | reg_date | rdo_code | taxpayer_type | taxpayer_name  | birth_date | birth_place | local_address | gender | civil_status | contact_no | email | mother_name | father_name | spouse_employment | spouse_name | spouse_tin | purpose | agent_tin | agent_rdo | agent_address | agent_contact | agent_email |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 
 | id_number → | id_type | id_effective | id_expiry |
@@ -24,7 +24,7 @@
 
 ### Relation A — keyed on `tin_id`
 
-| tin_id | reg_date | rdo_code | taxpayer_type | taxpayer_name | birth_date | birth_place | local_address | gender | civil_status | contact_no | email | mother_name | father_name | spouse_employment | spouse_name | spouse_tin | purpose | agent_tin | agent_rdo | agent_address | agent_contact | agent_email |
+| tin_id | reg_date | rdo_code | taxpayer_type | taxpayer_name  | birth_date | birth_place | local_address | gender | civil_status | contact_no | email | mother_name | father_name | spouse_employment | spouse_name | spouse_tin | purpose | agent_tin | agent_rdo | agent_address | agent_contact | agent_email |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 
 ### Relation B — keyed on `id_number`
