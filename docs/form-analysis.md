@@ -35,7 +35,7 @@ The system is organized around five entities in Third Normal Form (3NF):
 | 4 | Taxpayer Type | **Included** | `taxpayer_type` in `Registration_Details` |
 | 5 | Foreign TIN | **Excluded** | See Section III.2 |
 | 6 | Country of Residence | **Excluded** | See Section III.3 |
-| 7A–7C | Taxpayer's Name | **Included** | `last_name`, `first_name`, `middle_name`, `suffix` in `Taxpayer_Info` |
+| 7A–7C | Taxpayer's Name | **Included** | `taxpayer_name` in `Taxpayer_Info` |
 | 8 | Date of Birth / Organization | **Included** | `birth_date` in `Taxpayer_Info` |
 | 9 | Place of Birth | **Included** | `birth_place` in `Taxpayer_Info` |
 | 10 | Local Residence Address | **Included** | `local_address` in `Taxpayer_Info` (see Section IV.2) |
