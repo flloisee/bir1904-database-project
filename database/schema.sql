@@ -1,8 +1,6 @@
--- note: spouse_info should be updated. should spouse be optional one?
-
 -- ============================================================
 -- BIR FORM 1904 — APPLICATION FOR REGISTRATION
--- Database Schema (Academic Project)
+-- Database Schema
 -- ============================================================
 
 CREATE DATABASE IF NOT EXISTS bir_form_1904
@@ -112,7 +110,7 @@ CREATE TABLE registration_details (
 
 CREATE TABLE spouse_information (
   spouse_tin    VARCHAR(15)   NOT NULL,
-  tin_id        VARCHAR(15)   NOT NULL, -- The Foreign Key
+  tin_id        VARCHAR(15)   NOT NULL,
   spouse_name   VARCHAR(150)  NOT NULL,
   employment    VARCHAR(50)   NULL,
 
