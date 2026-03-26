@@ -52,7 +52,7 @@ Description: Records specific instances/events of Form 1904 filing.
 * agent\_tin (FK): VARCHAR(15) | Nullable | Representative for this filing.
 * reg\_date: DATE | No Null | Date form was filed.
 * rdo\_code: VARCHAR(10) | No Null | Revenue District Office code.
-* taxpayer\_type: VARCHAR(50) | No Null | Individual, Estate, etc.
+* taxpayer\_type: VARCHAR(50) | No Null | 'E.O. 98 (Filipino Citizen)', 'One-Time Transaction', 'Passive Income Earner Only', 'Estate (Non-Business)'.
 * purpose: TEXT | No Null | Reason for registration.
 
 
