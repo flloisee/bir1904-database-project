@@ -9,7 +9,7 @@ This document traces every field on BIR Form 1904 (January 2024, ENCS) to a deci
 The system is organized around five entities in Third Normal Form (3NF):
 
 **1. Taxpayer_Info**
-`tin_id`, `last_name`, `first_name`, `middle_name`, `suffix`, `mother_name`, `father_name`, `gender`, `civil_status`, `birth_date`, `birth_place`, `local_address`, `contact_no`, `email`
+`tin_id`, `taxpayer_name`, `mother_name`, `father_name`, `gender`, `civil_status`, `birth_date`, `birth_place`, `local_address`, `contact_no`, `email`
 
 **2. ID_Information**
 `id_number`, `tin_id` (FK), `id_type`, `id_effective`, `id_expiry`
