@@ -8,9 +8,9 @@
 | Column | Data Type | Nullable | Description |
 | --- | --- | --- | --- |
 | tin_id (PK) | VARCHAR(15) | No | Unique Taxpayer Identification Number. |
-| taxpayer_name | VARCHAR(50) | No | Legal full name. |
+| taxpayer_name | VARCHAR(200) | No | Legal full name. |
 | gender | CHAR(1) | No | M or F. |
-| civil_status | VARCHAR(20) | No | Single, Married, Widowed, etc. |
+| civil_status | VARCHAR(20) | No | Single, Married, Widowed, Legally Separated |
 | birth_date | DATE | No | Full date of birth. |
 | birth_place | VARCHAR(100) | No | City or Province of birth. |
 | local_address | TEXT | No | Current residential address. |
