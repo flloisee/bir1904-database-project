@@ -17,7 +17,7 @@ bir1904-database-project/
 │
 ├── database/                  # SQL scripts
 │   ├── schema.sql             # 2: CREATE TABLE statements
-│   ├── seed.sql               # 2: seed data
+│   ├── data.sql               # 2: seed data
 │   └── queries.sql            # 2: 10 queries
 │
 ├── ui/                        # Python application
