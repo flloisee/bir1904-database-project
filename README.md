@@ -120,12 +120,10 @@ MySQL · Java · Spring Boot · Spring Data JPA · Vaadin Flow (Lumo theme)
 
 ## Team
 
-| Name |
-|---|
-| Gilera, Ian Paulo |
-| Lim, Juan Carlos |
-| Lureñana, Christelle Janine |
-| Mauring, Yumee Lena |
-| Miciano, Yasmine |
+| Name | Role |
+|---|---|
+| Gilera, Ian Paulo & Miciano, Yasmine | UI/UX Designers & Front-End Developers |
+| Lim, Juan Carlos & Mauring, Yumee Lena | Data Modeling & Normalization |
+| Lureñana, Christelle Janine | Project Manager & Database Developer |
 
 Polytechnic University of the Philippines · College of Computer and Information Science
