@@ -1,9 +1,14 @@
--- BIR Form 1904 — Sample Data Initialization
+-- =====================================================================
+-- BIR Form 1904 Database  |  Sample (seed) data
+-- Run after schema.sql.
+-- FK checks are disabled during load because agent_information and
+-- registration_details reference each other.
+-- All data is fictional and for academic use only.
+-- =====================================================================
 USE bir_1904;
-
 SET FOREIGN_KEY_CHECKS = 0;
 
--- 1. agent_information
+-- 1. agent_information (5 rows)
 INSERT INTO agent_information
     (agent_tin, agent_name, agent_rdo, agent_address, agent_contact, agent_email, registration_id)
 VALUES
@@ -13,7 +18,7 @@ VALUES
     ('456-789-012-003', 'Lim Professional Services', '047', 'Suite 12 One Corporate Center, Ortigas, Pasig City', '09501234570', 'lim.proserv@gmail.com', 'REG-000012'),
     ('567-890-123-004', 'Tan & Co. CPA Firm', '080', '3rd Floor Cebu IT Park, Apas, Cebu City', '09161234571', 'tanco.cpa@gmail.com', 'REG-000015');
 
--- 2. registration_details
+-- 2. registration_details (20 rows)
 INSERT INTO registration_details
     (registration_id, agent_tin, reg_date, taxpayer_type, purpose)
 VALUES
@@ -38,7 +43,7 @@ VALUES
     ('REG-000019', NULL, '2024-10-10', 'Filipino Citizen', 'Local Employment'),
     ('REG-000020', NULL, '2024-10-30', 'Passive Income', 'Passive Income');
 
--- 3. taxpayer_information
+-- 3. taxpayer_information (20 rows)
 INSERT INTO taxpayer_information
     (registration_id, philsys_number, foreign_tin, residence, taxpayer_name,
      name_category, birth_date, birth_place, local_address, foreign_address,
@@ -105,7 +110,7 @@ VALUES
      'Individual', '1955-12-10', 'Vigan City, Ilocos Sur', '6 Urdaneta Village, Makati City', NULL,
      NULL, 'F', 'W', '09260000020', 'eleanor.buenaventura@yahoo.com', 'FAITH REYES BUENAVENTURA', 'ERNESTO DIAZ BUENAVENTURA');
 
--- 4. id_information
+-- 4. id_information (39 rows)
 INSERT INTO id_information
     (id_number, id_type, id_effective, id_expiry, registration_id)
 VALUES
@@ -149,41 +154,31 @@ VALUES
     ('PH-PSN-2015-000789', 'Passport', '2015-01-20', '2025-01-19', 'REG-000020'),
     ('UMID-0055443322', 'UMID', '2016-06-14', NULL, 'REG-000020');
 
--- 5. spouse_information
+-- 5. spouse_information (10 rows)
 INSERT INTO spouse_information
     (spouse_id, spouse_employment, spouse_name, spouse_tin,
      spouse_employer_name, spouse_employer_tin, registration_id)
 VALUES
-    ('SP-000001', 'Employed-Locally', 'REYES, MARIA SANTOS', '456-123-789-001',
-     'BDO Unibank Inc.', '002-456-789-001', 'REG-000002'),
-    ('SP-000002', 'Engaged in Business', 'SANTOS, ELENA CRUZ', '567-234-890-002',
-     NULL, NULL, 'REG-000003'),
-    ('SP-000003', 'Employed-Locally', 'MENDOZA, CARLA SANTOS', '321-654-987-001',
-     'Smart Communications Inc.', '009-876-543-002', 'REG-000008'),
-    ('SP-000004', 'Employed-Locally', 'JOHNSON, LISA MARIE', NULL,
-     'Accenture Inc.', '004-678-901-003', 'REG-000006'),
-    ('SP-000005', 'Unemployed', 'FERNANDEZ, RICARDO BAUTISTA', '789-456-012-004',
-     NULL, NULL, 'REG-000007'),
-    ('SP-000006', 'Employed-Locally', 'AQUINO, JAMES VILLANUEVA', '890-567-123-005',
-     'Department of Education', '005-789-012-004', 'REG-000009'),
-    ('SP-000007', 'Engaged in Business', 'TORRES, ANDREA ESPIRITU', '901-678-234-006',
-     NULL, NULL, 'REG-000013'),
-    ('SP-000008', 'Employed-Locally', 'LIM, SARAH CHEN', NULL,
-     'KPMG Philippines', '006-890-123-005', 'REG-000012'),
-    ('SP-000009', 'Employed-Locally', 'VILLANUEVA, RACHEL GARCIA', '012-789-345-007',
-     'Philippine National Bank', '007-901-234-006', 'REG-000019'),
-    ('SP-000010', 'Employed-Abroad', 'YAMAMOTO, HIROKO', NULL,
-     'Sony Corporation', '008-012-345-007', 'REG-000015');
+    ('SP-000001', 'Employed-Locally', 'REYES, MARIA SANTOS', '456-123-789-001', 'BDO Unibank Inc.', '002-456-789-001', 'REG-000002'),
+    ('SP-000002', 'Engaged in Business', 'SANTOS, ELENA CRUZ', '567-234-890-002', NULL, NULL, 'REG-000003'),
+    ('SP-000003', 'Employed-Locally', 'MENDOZA, CARLA SANTOS', '321-654-987-001', 'Smart Communications Inc.', '009-876-543-002', 'REG-000008'),
+    ('SP-000004', 'Employed-Locally', 'JOHNSON, LISA MARIE', NULL, 'Accenture Inc.', '004-678-901-003', 'REG-000006'),
+    ('SP-000005', 'Unemployed', 'FERNANDEZ, RICARDO BAUTISTA', '789-456-012-004', NULL, NULL, 'REG-000007'),
+    ('SP-000006', 'Employed-Locally', 'AQUINO, JAMES VILLANUEVA', '890-567-123-005', 'Department of Education', '005-789-012-004', 'REG-000009'),
+    ('SP-000007', 'Engaged in Business', 'TORRES, ANDREA ESPIRITU', '901-678-234-006', NULL, NULL, 'REG-000013'),
+    ('SP-000008', 'Employed-Locally', 'LIM, SARAH CHEN', NULL, 'KPMG Philippines', '006-890-123-005', 'REG-000012'),
+    ('SP-000009', 'Employed-Locally', 'VILLANUEVA, RACHEL GARCIA', '012-789-345-007', 'Philippine National Bank', '007-901-234-006', 'REG-000019'),
+    ('SP-000010', 'Employed-Abroad', 'YAMAMOTO, HIROKO', NULL, 'Sony Corporation', '008-012-345-007', 'REG-000015');
 
 SET FOREIGN_KEY_CHECKS = 1;
 
--- Verify row counts
-SELECT 'agent_information'    AS table_name, COUNT(*) AS row_count FROM agent_information
+-- Verify row counts (expected: 5, 20, 20, 39, 10)
+SELECT 'agent_information' AS table_name, COUNT(*) AS row_count FROM agent_information
 UNION ALL
 SELECT 'registration_details', COUNT(*) FROM registration_details
 UNION ALL
 SELECT 'taxpayer_information', COUNT(*) FROM taxpayer_information
 UNION ALL
-SELECT 'id_information',       COUNT(*) FROM id_information
+SELECT 'id_information', COUNT(*) FROM id_information
 UNION ALL
-SELECT 'spouse_information',   COUNT(*) FROM spouse_information;
+SELECT 'spouse_information', COUNT(*) FROM spouse_information;
