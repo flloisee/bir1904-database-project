@@ -1,0 +1,27 @@
+# Compiled output
+ui/bin/
+*.class
+target/
+
+# IDE (keep .project / .classpath / .settings if your team shares an Eclipse setup)
+.idea/
+*.iml
+.vscode/
+
+# Local config and secrets
+application-local.properties
+*.local.properties
+.env
+
+# Vaadin / node build artifacts
+node_modules/
+frontend/generated/
+package-lock.json
+vaadin.lock
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
