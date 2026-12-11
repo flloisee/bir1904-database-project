@@ -22,6 +22,7 @@ vaadin.lock
 # OS
 .DS_Store
 Thumbs.db
+._*
 
 # Logs
 *.log

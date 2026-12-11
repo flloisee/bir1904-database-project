@@ -133,5 +133,18 @@ ALTER TABLE agent_information
     ON UPDATE CASCADE
     ON DELETE CASCADE;
 
+-- ---------------------------------------------------------------------
+-- TABLE: users
+-- Application login accounts used by ui/LoginDialog.
+-- Passwords are stored in plaintext, as the course spec requires.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS users (
+    username   VARCHAR(30)  NOT NULL,
+    password   VARCHAR(60)  NOT NULL,
+    full_name  VARCHAR(70)  NOT NULL,
+    is_admin   TINYINT(1)   NOT NULL DEFAULT 0,
+    PRIMARY KEY (username)
+);
+
 -- Verify tables were created
 SHOW TABLES;

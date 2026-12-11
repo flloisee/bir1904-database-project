@@ -172,7 +172,13 @@ VALUES
 
 SET FOREIGN_KEY_CHECKS = 1;
 
--- Verify row counts (expected: 5, 20, 20, 39, 10)
+-- ---------------------------------------------------------------------
+-- TABLE: users (application logins)
+-- ---------------------------------------------------------------------
+INSERT INTO users (username, password, full_name, is_admin) VALUES
+    ('admin', 'admin123', 'System Administrator', 1);
+
+-- Verify row counts (expected: 5, 20, 20, 39, 10, 1)
 SELECT 'agent_information' AS table_name, COUNT(*) AS row_count FROM agent_information
 UNION ALL
 SELECT 'registration_details', COUNT(*) FROM registration_details
@@ -181,4 +187,6 @@ SELECT 'taxpayer_information', COUNT(*) FROM taxpayer_information
 UNION ALL
 SELECT 'id_information', COUNT(*) FROM id_information
 UNION ALL
-SELECT 'spouse_information', COUNT(*) FROM spouse_information;
+SELECT 'spouse_information', COUNT(*) FROM spouse_information
+UNION ALL
+SELECT 'users', COUNT(*) FROM users;

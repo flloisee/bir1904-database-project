@@ -74,7 +74,9 @@ mysql -u <user> -p < database/schema.sql
 mysql -u <user> -p < database/data.sql
 ```
 
-Row counts printed at the end of `data.sql` should be `5, 20, 20, 39, 10`.
+Row counts printed at the end of `data.sql` should be `5, 20, 20, 39, 10, 1`.
+
+The UI logs in against the `users` table; the seed account is `admin` / `admin123`.
 
 **2. Try the queries:**
 
@@ -103,7 +105,7 @@ Several queries depend on `CURDATE()`, so results change over time.
 
 ## Tech stack
 
-MySQL · Java · Spring Boot · Spring Data JPA · Vaadin Flow (Lumo theme)
+MySQL · Java · Swing (JFrame/JTable) · JDBC
 
 ## Documentation
 
