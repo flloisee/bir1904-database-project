@@ -1,0 +1,20 @@
+  login attempt 1 -> attemptsLeft=2
+  login attempt 2 -> attemptsLeft=1
+  login attempt 3 -> attemptsLeft=0
+PASS  login: lockout after 3 failures
+PASS  login: not logged in after lockout
+PASS  submit: exactly one registration created
+PASS  submit: registration id assigned
+PASS  submit: reg_date is today
+PASS  submit: agent linked
+PASS  submit: agent row created and back-linked
+PASS  submit: taxpayer created
+PASS  submit: taxpayer name formatted
+PASS  submit: two IDs created
+PASS  submit: spouse created
+PASS  submit: form reset after success
+PASS  submit: success within 10s
+PASS  partial submit: registration was committed before ID failure
+PASS  partial submit: taxpayer also committed
+PASS  partial submit: no ID row saved
+=== E2E RESULT: 16 passed, 0 failed ===

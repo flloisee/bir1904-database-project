@@ -1,0 +1,159 @@
+=== BIR 1904 integration harness ===
+PASS  connection: live MySQL
+PASS  seed: 20 registrations
+PASS  seed: 5 agents
+PASS  seed: 20 taxpayers
+PASS  seed: 39 IDs
+PASS  seed: 10 spouses
+PASS  auth: admin/admin123
+PASS  auth: admin is admin flag
+PASS  auth: wrong password rejected
+PASS  auth: unknown user rejected
+PASS  auth: SQL injection username rejected
+PASS  auth: SQL injection password rejected
+NOTE  username lookup is case-insensitive (ADMIN logs in as admin): true
+PASS  auth: password is case-sensitive
+PASS  auth: username is not trimmed inside DAO
+PASS  auth: exists(admin)
+PASS  auth: exists(ghost) false
+PASS  idgen: next registration id
+PASS  idgen: next spouse id
+PASS  idgen: nextRegistrationId ignores non-REG prefix rows
+PASS  reg insert: row found
+PASS  reg insert: type stored
+PASS  reg insert: agent null
+PASS  reg insert: reg_date defaults to today
+PASS  reg existsById
+PASS  reg findAll sorted newest first
+PASS  reg insert: duplicate PK rejected  [1062] Duplicate entry 'REG-T001' for key 'registration_details.PRIMARY'
+PASS  reg insert: nonexistent agent TIN rejected (FK)  [1452] Cannot add or update a child row: a foreign key constraint fails (`bir_1904`.`registration_details`, CONSTRAINT `fk_registration_agent` FOREIGN KEY (`agent_tin`) REFERENCES `agent_information` (`agent_tin`) ON DELETE SET NULL ON UPDATE CASCADE)
+PASS  reg insert: invalid taxpayer_type rejected (CHECK)  [3819] Check constraint 'chk_taxpayer_type' is violated.
+PASS  reg insert: purpose > 20 chars rejected  [1406] Data truncation: Data too long for column 'purpose' at row 1
+PASS  reg insert: purpose exactly 20 chars accepted
+PASS  reg insert: registration_id > 10 chars rejected  [1406] Data truncation: Data too long for column 'registration_id' at row 1
+PASS  reg update: purpose updated
+PASS  reg update: type updated
+PASS  reg update: reg_date untouched
+PASS  reg update: invalid CHECK value rejected  [3819] Check constraint 'chk_taxpayer_type' is violated.
+NOTE  reg update of a nonexistent row reports no error (0 rows affected ignored)
+PASS  insertWithAgent: registration exists
+PASS  insertWithAgent: registration points at agent
+PASS  insertWithAgent: agent exists and points back
+PASS  insertWithAgent: duplicate agent TIN rolls back registration  [1062] Duplicate entry 'TIN-TA1' for key 'agent_information.PRIMARY'
+PASS  insertWithAgent: rollback left no orphan registration
+PASS  insertWithAgent: duplicate registration rolls back agent  [1062] Duplicate entry 'REG-TA1' for key 'registration_details.PRIMARY'
+PASS  insertWithAgent: rollback left no orphan agent
+PASS  agent insert: works
+PASS  agent insert: duplicate TIN rejected  [1062] Duplicate entry 'TIN-T002' for key 'agent_information.PRIMARY'
+PASS  agent insert: nonexistent registration rejected (FK)  [1452] Cannot add or update a child row: a foreign key constraint fails (`bir_1904`.`agent_information`, CONSTRAINT `fk_agent_registration` FOREIGN KEY (`registration_id`) REFERENCES `registration_details` (`registration_id`) ON DELETE CASCADE ON UPDATE CASCADE)
+PASS  agent insert: RDO > 3 chars rejected  [1406] Data truncation: Data too long for column 'agent_rdo' at row 1
+PASS  agent update: name updated
+NOTE  agent RDO '999' accepted although documented range is 001-126
+PASS  agent update: reassign to missing registration rejected  [1452] Cannot add or update a child row: a foreign key constraint fails (`bir_1904`.`agent_information`, CONSTRAINT `fk_agent_registration` FOREIGN KEY (`registration_id`) REFERENCES `registration_details` (`registration_id`) ON DELETE CASCADE ON UPDATE CASCADE)
+PASS  agent update: registration_id can be reassigned (inconsistency risk)
+PASS  agent link: reverse agent row still points at REG-T20
+PASS  agent delete: registration survives with agent_tin NULL
+PASS  taxpayer insert: row found
+PASS  taxpayer insert: name
+PASS  taxpayer insert: nullable foreign fields stay null
+PASS  taxpayer insert: duplicate registration PK rejected  [1062] Duplicate entry 'REG-T001' for key 'taxpayer_information.PRIMARY'
+PASS  taxpayer insert: duplicate PhilSys rejected (UNIQUE)  [1062] Duplicate entry 'T-PS-1' for key 'taxpayer_information.philsys_number'
+PASS  taxpayer insert: invalid gender rejected (CHECK)  [3819] Check constraint 'chk_gender' is violated.
+PASS  taxpayer insert: invalid civil status rejected (CHECK)  [3819] Check constraint 'chk_civil_status' is violated.
+PASS  taxpayer insert: invalid name category rejected (CHECK)  [3819] Check constraint 'chk_name_category' is violated.
+PASS  taxpayer insert: email > 40 chars rejected  [1406] Data truncation: Data too long for column 'email' at row 1
+PASS  taxpayer insert: null birth_date throws NPE (not SQLException)
+PASS  taxpayer update: name updated
+PASS  taxpayer update: changed model PK silently updates 0 rows (REG-T001 unchanged)
+NOTE  TaxpayerDAO.update uses model.registrationId as WHERE; changing it client-side silently matches no row (UI locks the field)
+PASS  taxpayer: multiple NULL PhilSys allowed
+PASS  taxpayer delete: removes only taxpayer row, registration stays
+PASS  id insert: found
+PASS  id insert: duplicate id_number rejected  [1062] Duplicate entry 'TID-001' for key 'id_information.PRIMARY'
+PASS  id insert: case-insensitive duplicate rejected by collation  [1062] Duplicate entry 'tid-001' for key 'id_information.PRIMARY'
+PASS  id insert: nonexistent registration rejected  [1452] Cannot add or update a child row: a foreign key constraint fails (`bir_1904`.`id_information`, CONSTRAINT `fk_id_registration` FOREIGN KEY (`registration_id`) REFERENCES `registration_details` (`registration_id`) ON DELETE CASCADE ON UPDATE CASCADE)
+PASS  id insert: id_number > 20 chars rejected  [1406] Data truncation: Data too long for column 'id_number' at row 1
+PASS  id insert: null effective date throws NPE
+PASS  id insert: expiry before effective accepted (no validation)
+PASS  id update: can move an ID to another registration
+PASS  id delete: removed
+PASS  id deleteByRegistrationId: clears all
+PASS  spouse insert: found
+PASS  spouse findByRegistrationId
+PASS  spouse insert: invalid employment rejected (CHECK)  [3819] Check constraint 'chk_spouse_employment' is violated.
+PASS  spouse insert: second spouse for same registration allowed by DB
+PASS  spouse: two rows now exist for one registration
+PASS  spouse findByRegistrationId returns only the first (no LIMIT)
+PASS  spouse update: name updated
+PASS  spouse update: registration_id not reassigned
+PASS  spouse deleteBySpouseId
+PASS  cascade: registration gone
+PASS  cascade: taxpayer gone
+PASS  cascade: ID gone
+PASS  cascade: spouse gone
+PASS  cascade: agent gone
+PASS  cross-link: two registrations reference one agent
+PASS  cross-link: deleting agent nulls both registration FKs
+PASS  cross-link: deleting owner registration cascades agent away
+PASS  cross-link: other registration survives but loses agent
+PASS  idgen: generated id inserted
+PASS  idgen: registration id is reused after deleting the max row
+PASS  idgen: spouse id is reused after deleting the max row
+PASS  query S3: counts sum to registrations
+PASS  query M1: every taxpayer appears
+PASS  query D2: returns Foreign National only (3 seed rows)
+PASS  query D2: One-time Foreign REG-000015 excluded
+PASS  query D1: row returned
+PASS  query D1: no-ID registration reports total_ids=0
+PASS  query D1 bug: no-ID registration reports valid_ids=1 (should be 0)
+PASS  report: contains counts section
+PASS  report: registration count matches DB
+PASS  report: warns about ID-less registration
+PASS  report: warning count matches DB
+PASS  ui filter: total rows loaded
+PASS  ui filter: exact id filter yields 1
+PASS  ui filter: regex metachar is quoted, no crash
+PASS  ui filter: no-match status message
+PASS  ui filter: clearing restores all
+PASS  ui login: empty fields message
+PASS  ui login: first failure decrements attempts
+PASS  ui login: failure message shows remaining attempts
+PASS  ui login: password cleared after failure
+PASS  ui login: correct creds set loggedIn
+PASS  ui taxpayer: split stored name
+PASS  ui taxpayer: name rebuild round-trips
+PASS  ui taxpayer: rejects impossible date
+PASS  ui taxpayer: future birth date accepted (no validation)
+PASS  ui taxpayer: rejects bad arrival date
+PASS  ui taxpayer: entity name required
+PASS  ui taxpayer: malformed email accepted (no format check)
+PASS  ui newform: empty form fails on purpose
+PASS  ui newform: minimal valid form passes
+PASS  ui newform: rejects bad expiry
+PASS  ui newform: case-insensitive duplicate IDs pass form validation (DB will reject)
+PASS  ui newform: exact duplicate IDs rejected
+PASS  ui newform: agent TIN required when agent checked
+PASS  ui newform: spouse name required when spouse checked
+PASS  ui newform: future birth date accepted (no validation)
+PASS  ui newform: entity name required for non-individual
+PASS  ui newform: entity name filled passes
+PASS  ui newform: entity name uppercased
+PASS  ui newform: individual name formatting
+PASS  ui newform: malformed email accepted (no format check)
+PASS  partial submit: duplicate ID insert fails
+PASS  partial submit: registration left behind after later step fails
+PASS  partial submit: taxpayer left behind after later step fails
+NOTE  NewFormPanel.submit() inserts registration/taxpayer/IDs/spouse as separate autocommit statements; a later failure leaves earlier rows committed
+PASS  schema: agent TIN ON UPDATE CASCADE updates registration FK
+PASS  report empty DB: no crash
+PASS  report empty DB: zero registrations line
+PASS  report empty DB: average IDs is 0.00
+PASS  report empty DB: no division-by-zero
+
+=== RESULT: 145 passed, 0 failed, 862 ms ===
+--- NOTES ---
+  - username lookup is case-insensitive (ADMIN logs in as admin): true
+  - reg update of a nonexistent row reports no error (0 rows affected ignored)
+  - agent RDO '999' accepted although documented range is 001-126
+  - TaxpayerDAO.update uses model.registrationId as WHERE; changing it client-side silently matches no row (UI locks the field)
+  - NewFormPanel.submit() inserts registration/taxpayer/IDs/spouse as separate autocommit statements; a later failure leaves earlier rows committed
