@@ -75,6 +75,8 @@ mysql -u <user> -p < database/data.sql
 
 Row counts printed at the end of `data.sql` should be `5, 20, 20, 39, 10, 1`.
 
+If you already had the database from an older version, run `database/migrate_users_lockout.sql` once — otherwise login fails with `Unknown column 'locked_until'`.
+
 The UI logs in against the `users` table; the seed account is `admin` / `admin123` and must be changed after first login.
 
 **2. Try the queries:**
