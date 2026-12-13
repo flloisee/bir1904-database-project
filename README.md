@@ -2,7 +2,7 @@
 
 A relational database and web interface modeled on **BIR Form 1904: Application for Registration for One-time Taxpayer and Person Registering under E.O. 98** (Bureau of Internal Revenue, Philippines).
 
-> **Academic project.** Produced for *COMP 010 – Information Management* (BSIT 2-4), College of Computer and Information Science, Polytechnic University of the Philippines. It is not affiliated with, endorsed by, or submitted to the BIR or any government agency. Field definitions, design decisions, and exclusion rationale reflect course objectives only and are not official BIR policy.
+> **Academic project.** Produced for *COMP 018 – Database Administration* (BSIT 3-4), College of Computer and Information Science, Polytechnic University of the Philippines. It is not affiliated with, endorsed by, or submitted to the BIR or any government agency. Field definitions, design decisions, and exclusion rationale reflect course objectives only and are not official BIR policy.
 
 ## What it covers
 
@@ -121,6 +121,20 @@ MySQL · Java · Swing (JFrame/JTable) · JDBC
 | [Full report (PDF)](docs/report.pdf) | The original compiled report |
 
 ## Team
+
+Proponents, COMP 018 – Database Administration (BSIT 3-4):
+
+| Name |
+|---|
+| Llego, Francis Loise |
+| Lumaque, Nash Gieniel |
+| Lumbes, John Cedrick |
+| Lureñana, Christelle Janine |
+| Manuel, Ezekiel Matthew |
+
+## Original authors
+
+This project builds on the earlier COMP 010 – Information Management version. Credit for that original work goes to:
 
 | Name | Role |
 |---|---|
