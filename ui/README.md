@@ -29,7 +29,7 @@ ui/
 
 ## Configure the database connection
 
-`db.properties` in this directory:
+Copy `db.properties.example` to `db.properties` in this directory and fill it in:
 
 ```properties
 db.url=jdbc:mysql://localhost:3306/bir_1904?useSSL=false&serverTimezone=Asia/Manila&allowPublicKeyRetrieval=true

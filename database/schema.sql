@@ -2,6 +2,7 @@
 -- BIR Form 1904 Database  |  Schema
 -- Target: MySQL 8.0.13+ (uses DEFAULT (CURRENT_DATE) and CHECK constraints)
 -- Run order: schema.sql -> data.sql -> queries.sql
+-- Safe to re-run: every statement is guarded (CREATE ... IF NOT EXISTS, procedure guard)
 -- =====================================================================
 
 CREATE DATABASE IF NOT EXISTS bir_1904;
@@ -12,6 +13,8 @@ USE bir_1904;
 -- Created first because registration_details references it.
 -- The FK back to registration_details is added at the bottom (ALTER TABLE)
 -- to break the circular dependency between the two tables.
+-- registration_id is the optional owning registration: it is nullable and
+-- ON DELETE SET NULL so one agent can be shared by many registrations.
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS agent_information (
     agent_tin        VARCHAR(15)  NOT NULL,
@@ -20,8 +23,12 @@ CREATE TABLE IF NOT EXISTS agent_information (
     agent_address    VARCHAR(150) NOT NULL,
     agent_contact    VARCHAR(15)  NOT NULL,
     agent_email      VARCHAR(40)  NOT NULL,
-    registration_id  VARCHAR(10)  NOT NULL,
-    CONSTRAINT pk_agent_information PRIMARY KEY (agent_tin)
+    registration_id  VARCHAR(10)  NULL COMMENT 'Owning registration; NULL if detached',
+    CONSTRAINT pk_agent_information PRIMARY KEY (agent_tin),
+    CONSTRAINT chk_agent_rdo CHECK (
+        agent_rdo REGEXP '^[0-9]{3}$'
+        AND CAST(agent_rdo AS UNSIGNED) BETWEEN 1 AND 126
+    )
 );
 
 -- ---------------------------------------------------------------------
@@ -75,6 +82,8 @@ CREATE TABLE IF NOT EXISTS taxpayer_information (
     CONSTRAINT chk_name_category CHECK (name_category IN ('Individual', 'Non-Individual', 'Estate')),
     CONSTRAINT chk_gender        CHECK (gender IN ('M', 'F', 'I')),
     CONSTRAINT chk_civil_status  CHECK (civil_status IN ('S', 'M', 'W', 'L')),
+    CONSTRAINT chk_arrival_after_birth CHECK (arrival_date IS NULL OR arrival_date >= birth_date),
+    CONSTRAINT chk_philsys_individual CHECK (philsys_number IS NULL OR name_category = 'Individual'),
     CONSTRAINT fk_taxpayer_registration
         FOREIGN KEY (registration_id) REFERENCES registration_details (registration_id)
         ON UPDATE CASCADE
@@ -91,6 +100,7 @@ CREATE TABLE IF NOT EXISTS id_information (
     id_expiry        DATE        NULL,
     registration_id  VARCHAR(10) NOT NULL,
     CONSTRAINT pk_id_information PRIMARY KEY (id_number),
+    CONSTRAINT chk_id_dates CHECK (id_expiry IS NULL OR id_expiry >= id_effective),
     CONSTRAINT fk_id_registration
         FOREIGN KEY (registration_id) REFERENCES registration_details (registration_id)
         ON UPDATE CASCADE
@@ -124,25 +134,54 @@ CREATE TABLE IF NOT EXISTS spouse_information (
 );
 
 -- ---------------------------------------------------------------------
--- Back-reference FK: agent_information -> registration_details
--- (added after registration_details exists)
+-- TABLE: id_sequence
+-- Monotonic counters for generated business IDs (registration, spouse).
+-- Values are seeded in data.sql and never reset, so a deleted highest row
+-- does not free its ID for reuse.
 -- ---------------------------------------------------------------------
-ALTER TABLE agent_information
-    ADD CONSTRAINT fk_agent_registration
-    FOREIGN KEY (registration_id) REFERENCES registration_details (registration_id)
-    ON UPDATE CASCADE
-    ON DELETE CASCADE;
+CREATE TABLE IF NOT EXISTS id_sequence (
+    seq_name  VARCHAR(20) NOT NULL,
+    next_val  INT         NOT NULL,
+    CONSTRAINT pk_id_sequence PRIMARY KEY (seq_name)
+);
+
+-- ---------------------------------------------------------------------
+-- Back-reference FK: agent_information -> registration_details
+-- (added after registration_details exists; guarded so schema.sql is
+-- re-runnable -- MySQL has no ADD CONSTRAINT IF NOT EXISTS)
+-- ---------------------------------------------------------------------
+DROP PROCEDURE IF EXISTS add_agent_fk;
+DELIMITER $$
+CREATE PROCEDURE add_agent_fk()
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.TABLE_CONSTRAINTS
+                   WHERE CONSTRAINT_SCHEMA = DATABASE()
+                     AND TABLE_NAME = 'agent_information'
+                     AND CONSTRAINT_NAME = 'fk_agent_registration') THEN
+        ALTER TABLE agent_information
+            ADD CONSTRAINT fk_agent_registration
+            FOREIGN KEY (registration_id) REFERENCES registration_details (registration_id)
+            ON UPDATE CASCADE
+            ON DELETE SET NULL;
+    END IF;
+END$$
+DELIMITER ;
+CALL add_agent_fk();
+DROP PROCEDURE add_agent_fk;
 
 -- ---------------------------------------------------------------------
 -- TABLE: users
 -- Application login accounts used by ui/LoginDialog.
--- Passwords are stored in plaintext, as the course spec requires.
+-- Passwords are stored as PBKDF2 hashes (pbkdf2$iterations$salt$hash),
+-- never as plaintext.
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS users (
-    username   VARCHAR(30)  NOT NULL,
-    password   VARCHAR(60)  NOT NULL,
-    full_name  VARCHAR(70)  NOT NULL,
-    is_admin   TINYINT(1)   NOT NULL DEFAULT 0,
+    username        VARCHAR(30)  NOT NULL,
+    password        VARCHAR(255) NOT NULL COMMENT 'PBKDF2 hash: pbkdf2$iter$salt$hash',
+    full_name       VARCHAR(70)  NOT NULL,
+    is_admin        TINYINT(1)   NOT NULL DEFAULT 0,
+    failed_attempts INT          NOT NULL DEFAULT 0,
+    locked_until    DATETIME     NULL,
     PRIMARY KEY (username)
 );
 

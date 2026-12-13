@@ -97,7 +97,7 @@ VALUES
     ('REG-000016', '1122-3344-5566-7788', NULL, NULL, 'PASCUAL, MARIA THERESA NAVARRO',
      'Individual', '1991-09-27', 'Batangas City, Batangas', '17 P. Burgos St., Batangas City', NULL,
      NULL, 'F', 'S', '09326000016', 'mariatheresa.pascual@gmail.com', 'THERESA NAVARRO PASCUAL', 'ERNESTO ABAD PASCUAL'),
-    ('REG-000017', '2233-4455-6677-8899', NULL, NULL, 'AGUILAR REALTY CORP',
+    ('REG-000017', NULL, NULL, NULL, 'AGUILAR REALTY CORP',
      'Non-Individual', '2001-08-15', 'Taguig City, Metro Manila', '32nd Floor BGC Corporate Center, Taguig City', NULL,
      NULL, 'I', 'S', '09437000017', 'aguilarrealty@corp.ph', 'N/A', 'N/A'),
     ('REG-000018', NULL, 'AU-N1234567', '42 Park St, Sydney NSW 2000, Australia', 'SMITH, EMILY ROSE',
@@ -174,9 +174,21 @@ SET FOREIGN_KEY_CHECKS = 1;
 
 -- ---------------------------------------------------------------------
 -- TABLE: users (application logins)
+-- Password is a PBKDF2 hash of 'admin123'; change it after first login.
 -- ---------------------------------------------------------------------
 INSERT INTO users (username, password, full_name, is_admin) VALUES
-    ('admin', 'admin123', 'System Administrator', 1);
+    ('admin', 'pbkdf2$210000$0qIF/bUzMLTVgREsyg92kg==$bmas8beC346IfJxHsa0T+F/n64xth/hLCO7/fkfp+Wc=', 'System Administrator', 1);
+
+-- ---------------------------------------------------------------------
+-- TABLE: id_sequence
+-- Seed from current data, but never lower an existing counter.
+-- ---------------------------------------------------------------------
+INSERT INTO id_sequence (seq_name, next_val)
+SELECT 'registration', COALESCE(MAX(CAST(SUBSTRING(registration_id, 5) AS UNSIGNED)), 0) FROM registration_details
+ON DUPLICATE KEY UPDATE next_val = next_val;
+INSERT INTO id_sequence (seq_name, next_val)
+SELECT 'spouse', COALESCE(MAX(CAST(SUBSTRING(spouse_id, 4) AS UNSIGNED)), 0) FROM spouse_information
+ON DUPLICATE KEY UPDATE next_val = next_val;
 
 -- Verify row counts (expected: 5, 20, 20, 39, 10, 1)
 SELECT 'agent_information' AS table_name, COUNT(*) AS row_count FROM agent_information
