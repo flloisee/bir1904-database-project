@@ -5,18 +5,16 @@ import java.awt.event.*;
 import java.sql.SQLException;
 
 // Login dialog shown before the main window. Checks credentials against the
-// users table. Allows 3 attempts before closing the app.
+// users table; account lockout after repeated failures is handled by UserDAO.
 public class LoginDialog extends JDialog {
     private static final long serialVersionUID = 1L;
-
-    private static final int MAX_ATTEMPTS = 3;
 
     private final UserDAO userDAO = new UserDAO();
     private final JTextField userField;
     private final JPasswordField passField;
     private final JLabel statusLabel;
-    private int attemptsLeft = MAX_ATTEMPTS;
     private boolean loggedIn = false;
+    private User loggedInUser;
 
     private LoginDialog() {
         super((Frame) null, "Log In - BIR Form 1904", true);
@@ -101,39 +99,36 @@ public class LoginDialog extends JDialog {
             return;
         }
 
-        User user;
+        UserDAO.LoginResult result;
         try {
-            user = userDAO.findByCredentials(username, password);
+            result = userDAO.login(username, password);
         } catch (SQLException ex) {
             statusLabel.setText("Could not reach the database: " + ex.getMessage());
             return;
         }
 
-        if (user != null) {
-            loggedIn = true;
-            dispose();
-            return;
+        switch (result.status) {
+            case OK:
+                loggedInUser = result.user;
+                loggedIn = true;
+                dispose();
+                return;
+            case LOCKED:
+                statusLabel.setText("Account temporarily locked after repeated failures. Try again in a few minutes.");
+                break;
+            case BAD_CREDENTIALS:
+            default:
+                statusLabel.setText("Invalid username or password.");
+                break;
         }
-
-        attemptsLeft--;
-        if (attemptsLeft <= 0) {
-            JOptionPane.showMessageDialog(this,
-                "Too many failed login attempts. The application will now close.",
-                "Access Denied", JOptionPane.ERROR_MESSAGE);
-            loggedIn = false;
-            dispose();
-            return;
-        }
-
-        statusLabel.setText("Invalid username or password - " + attemptsLeft + " attempt(s) left.");
         passField.setText("");
         passField.requestFocusInWindow();
     }
 
-    // Blocks until dialog closes. Returns true only if login succeeded.
-    public static boolean authenticate() {
+    // Blocks until dialog closes. Returns the logged-in user, or null if cancelled.
+    public static User authenticate() {
         LoginDialog dlg = new LoginDialog();
         dlg.setVisible(true);
-        return dlg.loggedIn;
+        return dlg.loggedIn ? dlg.loggedInUser : null;
     }
 }

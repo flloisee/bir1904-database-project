@@ -1,6 +1,7 @@
 import javax.swing.*;
 import javax.swing.border.*;
 import java.awt.*;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -331,6 +332,7 @@ public class NewFormPanel extends JPanel {
     /** One ID-document entry: its own 4 fields plus a Remove button, laid out as a bordered card. */
     private class IdRow {
         final JPanel card;
+        Component spacer;
         final JTextField fNumber, fType, fEffective, fExpiry;
         final JButton bRemove;
 
@@ -382,19 +384,22 @@ public class NewFormPanel extends JPanel {
         idRows.add(row);
         row.bRemove.addActionListener(e -> removeIdRow(row));
         idRowsContainer.add(row.card);
-        idRowsContainer.add(UITheme.vgap(UITheme.GAP_S));
+        row.spacer = UITheme.vgap(UITheme.GAP_S);
+        idRowsContainer.add(row.spacer);
         updateIdRowRemoveButtons();
     }
 
     private void removeIdRow(IdRow row) {
         if (idRows.size() <= 1) return; // at least one ID is always required — nothing to remove down to zero
-        int idx = idRows.indexOf(row);
-        idRows.remove(idx);
-        // Each row was added as (card, vgap) — remove both companion components.
-        idRowsContainer.remove(row.card);
-        // The vgap that followed this card is now at the same container index.
-        if (idx < idRowsContainer.getComponentCount())
-            idRowsContainer.remove(idx);
+        idRows.remove(row);
+        // Remove by real container index: the card, then the spacer that follows it.
+        int cardIndex = idRowsContainer.getComponentZOrder(row.card);
+        if (cardIndex >= 0) {
+            idRowsContainer.remove(cardIndex);
+            if (cardIndex < idRowsContainer.getComponentCount()
+                    && idRowsContainer.getComponent(cardIndex) == row.spacer)
+                idRowsContainer.remove(cardIndex);
+        }
         updateIdRowRemoveButtons();
         revalidate();
         repaint();
@@ -451,6 +456,15 @@ public class NewFormPanel extends JPanel {
             if (fAgentAddress.getText().trim().isEmpty()) return "Agent Address is required.";
             if (fAgentContact.getText().trim().isEmpty()) return "Agent Contact No. is required.";
             if (fAgentEmail.getText().trim().isEmpty())   return "Agent Email is required.";
+            String rdo = fAgentRdo.getText().trim();
+            if (!rdo.matches("\\d{3}") || Integer.parseInt(rdo) < 1 || Integer.parseInt(rdo) > 126)
+                return "Agent RDO Code must be a 3-digit number from 001 to 126.";
+            if (!fAgentTin.getText().trim().matches("\\d{3}-\\d{3}-\\d{3}-\\d{4}"))
+                return "Agent TIN must be in ###-###-###-### format.";
+            if (!fAgentContact.getText().trim().matches("09\\d{9}"))
+                return "Agent Contact No. must be an 11-digit PH mobile number (09XXXXXXXXX).";
+            if (!isEmail(fAgentEmail.getText().trim()))
+                return "Agent Email is not a valid email address.";
         }
 
         if ("Individual".equals(cbNameCategory.getSelectedItem())) {
@@ -458,17 +472,26 @@ public class NewFormPanel extends JPanel {
             if (fFirstName.getText().trim().isEmpty()) return "Taxpayer First Name is required.";
         } else {
             if (fEntityName.getText().trim().isEmpty()) return "Organization/Estate Name is required.";
+            if (!fPhilsys.getText().trim().isEmpty())
+                return "PhilSys No. applies only to individual taxpayers; clear it for a Non-Individual or Estate.";
         }
         if (fTpBirthDate.getText().trim().isEmpty()) return "Taxpayer Birth Date is required.";
         if (!parseDate(fTpBirthDate.getText()))      return "Taxpayer Birth Date must be in yyyy-MM-dd format.";
+        LocalDate birthDate = LocalDate.parse(fTpBirthDate.getText().trim());
+        if (birthDate.isAfter(LocalDate.now()))      return "Taxpayer Birth Date cannot be in the future.";
         if (fTpBirthPlace.getText().trim().isEmpty()) return "Taxpayer Birth Place is required.";
         if (fTpLocalAddr.getText().trim().isEmpty())  return "Taxpayer Local Address is required.";
         if (fTpContactNo.getText().trim().isEmpty())  return "Taxpayer Contact No. is required.";
         if (fTpEmail.getText().trim().isEmpty())      return "Taxpayer Email is required.";
+        if (!isEmail(fTpEmail.getText().trim()))      return "Taxpayer Email is not a valid email address.";
         if (fMotherName.getText().trim().isEmpty())   return "Taxpayer Mother's Name is required.";
         if (fFatherName.getText().trim().isEmpty())   return "Taxpayer Father's Name is required.";
         String arr = fArrivalDate.getText().trim();
-        if (!arr.isEmpty() && !parseDate(arr)) return "Arrival Date must be in yyyy-MM-dd format, or left blank.";
+        if (!arr.isEmpty()) {
+            if (!parseDate(arr)) return "Arrival Date must be in yyyy-MM-dd format, or left blank.";
+            if (LocalDate.parse(arr).isBefore(birthDate))
+                return "Arrival Date cannot be earlier than Taxpayer Birth Date.";
+        }
 
         for (int i = 0; i < idRows.size(); i++) {
             IdRow row = idRows.get(i);
@@ -479,6 +502,8 @@ public class NewFormPanel extends JPanel {
             if (!parseDate(row.fEffective.getText()))      return "ID Effective Date must be in yyyy-MM-dd format" + label + ".";
             String idExp = row.fExpiry.getText().trim();
             if (!idExp.isEmpty() && !parseDate(idExp))     return "ID Expiry Date must be in yyyy-MM-dd format, or left blank" + label + ".";
+            if (!idExp.isEmpty() && LocalDate.parse(idExp).isBefore(LocalDate.parse(row.fEffective.getText().trim())))
+                return "ID Expiry Date cannot be earlier than ID Effective Date" + label + ".";
         }
         // Duplicate ID numbers within this submission would violate the id_information PK.
         java.util.Set<String> seenIds = new java.util.HashSet<>();
@@ -499,82 +524,96 @@ public class NewFormPanel extends JPanel {
         catch (DateTimeParseException e) { return false; }
     }
 
+    private boolean isEmail(String s) {
+        return s.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+    }
 
-    // Inserts across all 5 tables as one logical unit.
+
+    // Inserts across all 5 tables in one transaction: either the whole
+    // registration is saved or nothing is.
     private void submit() {
         String error = validateFormFields();
         if (error != null) { UITheme.warn(this, error); return; }
 
-        String regId;
-        try {
-            regId = regDAO.nextRegistrationId();
+        String regId = null;
+        try (Connection c = DBConnection.getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                regId = regDAO.nextRegistrationId(c);
 
-            RegistrationDetails reg = new RegistrationDetails();
-            reg.setRegistrationId(regId);
-            reg.setTaxpayerType((String) cbTaxpayerType.getSelectedItem());
-            reg.setPurpose(fPurpose.getText().trim());
+                RegistrationDetails reg = new RegistrationDetails();
+                reg.setRegistrationId(regId);
+                reg.setTaxpayerType((String) cbTaxpayerType.getSelectedItem());
+                reg.setPurpose(fPurpose.getText().trim());
 
-            if (chkHasAgent.isSelected()) {
-                AgentInformation agent = new AgentInformation(
-                    fAgentTin.getText().trim(), fAgentName.getText().trim(), fAgentRdo.getText().trim(),
-                    fAgentAddress.getText().trim(), fAgentContact.getText().trim(), fAgentEmail.getText().trim(),
-                    regId);
-                if (agentDAO.findByTin(agent.getAgentTin()) != null) {
-                    UITheme.warn(this, "An agent with TIN '" + agent.getAgentTin() + "' already exists.\nUse a different TIN, or leave the agent section unchecked.");
-                    return;
+                if (chkHasAgent.isSelected()) {
+                    AgentInformation agent = new AgentInformation(
+                        fAgentTin.getText().trim(), fAgentName.getText().trim(), fAgentRdo.getText().trim(),
+                        fAgentAddress.getText().trim(), fAgentContact.getText().trim(), fAgentEmail.getText().trim(),
+                        regId);
+                    if (agentDAO.findByTin(agent.getAgentTin()) != null) {
+                        UITheme.warn(this, "An agent with TIN '" + agent.getAgentTin() + "' already exists.\nUse a different TIN, or leave the agent section unchecked.");
+                        c.rollback();
+                        return;
+                    }
+                    reg.setAgentTin(agent.getAgentTin());
+                    // Resolves the registration_details <-> agent_information
+                    // circular FK inside the caller's transaction.
+                    regDAO.insertWithAgent(c, reg, agent);
+                } else {
+                    regDAO.insert(c, reg);
                 }
-                reg.setAgentTin(agent.getAgentTin());
-                // Atomic insert: resolves the registration_details <-> agent_information
-                // circular FK in a single transaction (see RegistrationDAO.insertWithAgent).
-                regDAO.insertWithAgent(reg, agent);
-            } else {
-                regDAO.insert(reg);
+
+                TaxpayerInformation t = new TaxpayerInformation();
+                t.setRegistrationId(regId);
+                t.setNameCategory((String) cbNameCategory.getSelectedItem());
+                t.setTaxpayerName(buildTaxpayerName());
+                t.setPhilsysNumber(nullableText(fPhilsys));
+                t.setBirthDate(LocalDate.parse(fTpBirthDate.getText().trim()));
+                t.setBirthPlace(fTpBirthPlace.getText().trim());
+                t.setLocalAddress(fTpLocalAddr.getText().trim());
+                t.setGender((String) cbGender.getSelectedItem());
+                t.setCivilStatus((String) cbCivilStatus.getSelectedItem());
+                t.setContactNo(fTpContactNo.getText().trim());
+                t.setEmail(fTpEmail.getText().trim());
+                t.setMotherName(fMotherName.getText().trim());
+                t.setFatherName(fFatherName.getText().trim());
+                t.setForeignTin(nullableText(fForeignTin));
+                t.setResidence(nullableText(fResidence));
+                t.setForeignAddress(nullableText(fForeignAddr));
+                String arr = fArrivalDate.getText().trim();
+                t.setArrivalDate(arr.isEmpty() ? null : LocalDate.parse(arr));
+                tpDAO.insert(c, t);
+
+                for (IdRow row : idRows) {
+                    String idExp = row.fExpiry.getText().trim();
+                    IdInformation id = new IdInformation(
+                        row.fNumber.getText().trim(), row.fType.getText().trim(),
+                        LocalDate.parse(row.fEffective.getText().trim()),
+                        idExp.isEmpty() ? null : LocalDate.parse(idExp),
+                        regId);
+                    idDAO.insert(c, id);
+                }
+
+                if (chkHasSpouse.isSelected()) {
+                    String spouseId = spouseDAO.nextSpouseId(c);
+                    SpouseInformation s = new SpouseInformation(
+                        spouseId, (String) cbSpouseEmployment.getSelectedItem(), fSpouseName.getText().trim(),
+                        nullableText(fSpouseTin), nullableText(fSpouseEmployerName), nullableText(fSpouseEmployerTin),
+                        regId);
+                    spouseDAO.insert(c, s);
+                }
+
+                c.commit();
+            } catch (Exception ex) {
+                c.rollback();
+                throw ex;
+            } finally {
+                c.setAutoCommit(true);
             }
-
-            TaxpayerInformation t = new TaxpayerInformation();
-            t.setRegistrationId(regId);
-            t.setNameCategory((String) cbNameCategory.getSelectedItem());
-            t.setTaxpayerName(buildTaxpayerName());
-            t.setPhilsysNumber(nullableText(fPhilsys));
-            t.setBirthDate(LocalDate.parse(fTpBirthDate.getText().trim()));
-            t.setBirthPlace(fTpBirthPlace.getText().trim());
-            t.setLocalAddress(fTpLocalAddr.getText().trim());
-            t.setGender((String) cbGender.getSelectedItem());
-            t.setCivilStatus((String) cbCivilStatus.getSelectedItem());
-            t.setContactNo(fTpContactNo.getText().trim());
-            t.setEmail(fTpEmail.getText().trim());
-            t.setMotherName(fMotherName.getText().trim());
-            t.setFatherName(fFatherName.getText().trim());
-            t.setForeignTin(nullableText(fForeignTin));
-            t.setResidence(nullableText(fResidence));
-            t.setForeignAddress(nullableText(fForeignAddr));
-            String arr = fArrivalDate.getText().trim();
-            t.setArrivalDate(arr.isEmpty() ? null : LocalDate.parse(arr));
-            tpDAO.insert(t);
-
-            for (IdRow row : idRows) {
-                String idExp = row.fExpiry.getText().trim();
-                IdInformation id = new IdInformation(
-                    row.fNumber.getText().trim(), row.fType.getText().trim(),
-                    LocalDate.parse(row.fEffective.getText().trim()),
-                    idExp.isEmpty() ? null : LocalDate.parse(idExp),
-                    regId);
-                idDAO.insert(id);
-            }
-
-            if (chkHasSpouse.isSelected()) {
-                String spouseId = spouseDAO.nextSpouseId();
-                SpouseInformation s = new SpouseInformation(
-                    spouseId, (String) cbSpouseEmployment.getSelectedItem(), fSpouseName.getText().trim(),
-                    nullableText(fSpouseTin), nullableText(fSpouseEmployerName), nullableText(fSpouseEmployerTin),
-                    regId);
-                spouseDAO.insert(s);
-            }
-
-        } catch (SQLException ex) {
+        } catch (Exception ex) {
             UITheme.error(this, "Could not save this registration:\n" + ex.getMessage() +
-                "\n\nNo partial data was kept for the registration/agent step (they are saved together); " +
-                "however if a later step failed, earlier inserts in this submission may need manual cleanup.");
+                "\n\nNothing was saved.");
             return;
         }
 

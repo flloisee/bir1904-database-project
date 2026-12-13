@@ -92,6 +92,10 @@ public abstract class TablePanelBase extends JPanel {
             onEdit(row);
         });
         bDelete.addActionListener(e -> {
+            if (!isAdmin()) {
+                UITheme.warn(this, "Only an administrator can delete records.");
+                return;
+            }
             int row = selectedModelRow();
             if (row < 0) { UITheme.warn(this, "Select a row to delete."); return; }
             onDelete(row);
@@ -184,6 +188,11 @@ public abstract class TablePanelBase extends JPanel {
     protected abstract void onDelete(int modelRow);
 
     protected static String nvl(String s) { return s == null ? "" : s; }
+
+    protected static boolean isAdmin() {
+        User user = MainFrame.currentUser();
+        return user != null && user.isAdmin();
+    }
 
     protected static String nullableText(JTextField f) {
         String s = f.getText().trim();

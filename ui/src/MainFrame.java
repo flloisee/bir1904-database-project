@@ -20,12 +20,18 @@ public class MainFrame extends JFrame {
     private JPanel contentPanel;
     private JList<String> navList;
 
+    private static User currentUser;
+
+    public static User currentUser() { return currentUser; }
+
     private final java.util.Map<String, JPanel> panelCache = new java.util.HashMap<>();
 
     public static void main(String[] args) {
-        if (!LoginDialog.authenticate()) {
+        User user = LoginDialog.authenticate();
+        if (user == null) {
             System.exit(0);
         }
+        currentUser = user;
 
         try (var c = DBConnection.getConnection()) {
             System.out.println("DB connected: " + c.getMetaData().getURL());
@@ -34,7 +40,7 @@ public class MainFrame extends JFrame {
                 "Cannot connect to MySQL.\n\n" +
                 "Ensure:\n" +
                 "  \u2022 MySQL is running on the host and port you configured\n" +
-                "  \u2022 Database 'bir_1904' exists (run lib/schema.sql first)\n" +
+                "  \u2022 Database 'bir_1904' exists (run database/schema.sql first)\n" +
                 "  \u2022 Your credentials in db.properties are correct\n\n" +
                 "To re-enter your credentials, delete db.properties and restart.\n\n" +
                 "Error: " + ex.getMessage(),
