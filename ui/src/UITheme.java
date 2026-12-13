@@ -1,6 +1,7 @@
 import javax.swing.*;
 import javax.swing.border.*;
 import javax.swing.table.*;
+import javax.swing.text.*;
 import java.awt.*;
 import java.awt.event.*;
 
@@ -95,19 +96,27 @@ public final class UITheme {
     public static JButton neutralButton(String text)   { return button(text, MUTED,    WHITE); }
     public static JButton secondaryButton(String text) { return button(text, new Color(0xB8860B), WHITE); }
 
-    // Text field with a max-length cap; Ctrl shortcuts still pass through.
+    // Text field with a max-length cap. A document filter enforces it for typing,
+    // pasting and setText alike; Ctrl+V still works, it just gets truncated.
     public static JTextField field(int maxLen) {
-        JTextField f = new JTextField() {
-            private static final long serialVersionUID = 1L;
-            @Override protected void processKeyEvent(KeyEvent e) {
-                if (e.getID() == KeyEvent.KEY_TYPED
-                        && getText().length() >= maxLen
-                        && !e.isControlDown()
-                        && e.getKeyChar() != KeyEvent.CHAR_UNDEFINED)
-                    e.consume();
-                super.processKeyEvent(e);
+        JTextField f = new JTextField();
+        ((AbstractDocument) f.getDocument()).setDocumentFilter(new DocumentFilter() {
+            @Override public void insertString(FilterBypass fb, int offset, String text, AttributeSet attrs)
+                    throws BadLocationException {
+                String cut = truncate(fb.getDocument().getLength(), 0, text);
+                if (cut != null && !cut.isEmpty()) super.insertString(fb, offset, cut, attrs);
             }
-        };
+            @Override public void replace(FilterBypass fb, int offset, int length, String text, AttributeSet attrs)
+                    throws BadLocationException {
+                super.replace(fb, offset, length,
+                    truncate(fb.getDocument().getLength(), length, text), attrs);
+            }
+            private String truncate(int docLen, int removed, String text) {
+                if (text == null) return null;
+                int room = Math.max(maxLen - (docLen - removed), 0);
+                return text.length() <= room ? text : text.substring(0, room);
+            }
+        });
         styleField(f);
         return f;
     }

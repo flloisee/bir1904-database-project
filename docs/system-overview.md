@@ -1,54 +1,56 @@
 # System Overview
 
-A web-based database management system for the BIR Form 1904 data model, with full CRUD over all five tables, a combined registration form, and an in-session activity log.
+A Java Swing desktop application for managing the BIR Form 1904 data model in MySQL. It provides login, full CRUD over the five tables, a combined registration form, and a plain-text report.
 
 ## Technology
 
 | Layer | Technology |
 |---|---|
-| UI | Vaadin Flow (server-side Java components, Lumo theme, light and dark mode) |
-| Application | Spring Boot, Spring Data JPA |
-| Database | MySQL (`bir_1904`) |
-| Access | Browser at `http://localhost:8080` |
+| UI | Java Swing (`JFrame`, `JTable`, `CardLayout`), system look and feel |
+| Data access | Plain JDBC through DAO classes (`DAOs.java`) |
+| Driver | `mysql-connector-j-9.7.0.jar` in `ui/lib` |
+| Database | MySQL, schema `bir_1904` |
+| Build / launch | `ui/run.sh` — `javac` all of `ui/src/*.java`, then run `MainFrame` |
 
-Vaadin Flow lets the interface (layouts, forms, grids, buttons, navigation) be written in Java. Spring Boot manages configuration, the application lifecycle, and the connection between UI, logic, and database.
+The sources are in the default package under `ui/src`; there is no Maven, Gradle, Spring, or web server.
+
+## Launch
+
+`ui/run.sh` compiles the sources into `ui/bin` and starts `MainFrame`. `main()` calls `LoginDialog.authenticate()` against the `users` table, then opens the connection through `DBConnection` and shows the main window. If `db.properties` is missing or unreachable, `DBConnection` shows a setup dialog and writes the file.
 
 ## Navigation
 
-`MainLayout.java` provides the shared shell (header + side drawer built with `AppLayout` and `SideNav`). Drawer entries, in order:
+`MainFrame` holds a header, a fixed sidebar (`JList`), and a `CardLayout` content area. Panels are created on first use and cached.
 
-| Entry | View class | Purpose |
+| Entry | Class | Purpose |
 |---|---|---|
-| Database | `DatabaseSchemaView` | Dashboard: row count per table, quick links, short table descriptions |
-| New Form | New form view | One combined form that creates linked records across tables |
-| Registrations | `RegistrationDetailsView` | CRUD for `registration_details` |
-| Agents | `AgentInformationView` | CRUD for `agent_information` |
-| Taxpayers | `TaxpayerInformationView` | CRUD for `taxpayer_information` |
-| IDs | `IdInformationView` | CRUD for `id_information` |
-| Spouses | `SpouseInformationView` | CRUD for `spouse_information` (also reachable from the dashboard) |
-| Database Records | `DatabaseRecordsView` | Read-only snapshot of all five tables, plus the activity log |
+| + New Form | `NewFormPanel` | One form that creates linked records across the tables |
+| Registration Details | `RegistrationPanel` | CRUD for `registration_details` |
+| Agent Information | `AgentPanel` | CRUD for `agent_information` |
+| Taxpayer Information | `TaxpayerPanel` | CRUD for `taxpayer_information` |
+| ID Documents | `IdPanel` | CRUD for `id_information` |
+| Spouse Information | `SpousePanel` | CRUD for `spouse_information` |
 
-## Pages
+A **Generate Report** button in the sidebar opens `ReportGenerator`.
 
-### Database (dashboard)
-First screen on launch. Three sections: record counts per table, an "Open a Table" row of six quick links, and "Seeded Tables" summaries showing how the tables relate.
+## CRUD panels
 
-### New Form
-Blank registration form. **Registration Details** and **Taxpayer Information** are required. **ID**, **Spouse**, and **Agent** sections are optional and toggled with checkboxes. **Save Form** creates the records; **Reset** clears all fields. The registration ID is generated on save. Built with `FormLayout` (two columns on wide screens, one on narrow). Required fields are marked with `*`, and every field has helper text.
+The five table panels extend `TablePanelBase`, which supplies a search field, a sortable `JTable` (`TableRowSorter`), a toolbar, and a status bar. Search filters the loaded rows in memory. Add, edit, and delete actions open `RecordDialog` for the record; each panel delegates to its DAO.
 
-### CRUD pages
-Each page has a search box, a grid of records (top), and an editor form (bottom).
+## New Form
 
-- **Search:** loads all rows with `repository.findAll()` and filters in memory with `String.toLowerCase().contains(...)` across every visible column.
-- **Editor actions:** Create, Update, Delete, Clear, New. To update or delete, select a row first so the form fills in. Generated keys (`registration_id`, `spouse_id`) cannot be edited after creation.
-- **Field types:** `TextField` for strings, `DatePicker` for dates, `ComboBox` for fixed value sets.
-- **Validation:** a Vaadin `Binder` runs before any save. Failures show a red message under the field and block the save. Checks cover required fields, string length, email format, format patterns, and foreign keys.
+`NewFormPanel` combines registration, taxpayer, and optional ID, spouse, and agent sections. Saving writes all related rows in one transaction, so a failure leaves nothing behind. Registration and spouse IDs come from the `id_sequence` table, which never reuses an ID.
 
-### Database Records
-`DatabaseRecordsView` stacks all five tables as read-only grid cards, each labeled with its SQL table name, row count, and a refresh button, plus a global **Refresh All**.
+## Data access
 
-At the bottom is the **Activity Log** (`AuditLogService`): a timestamped grid of every Create, Update and Delete in the current session with the table, record ID and a description. It keeps up to 500 entries, can be cleared, and lives in memory, so it **resets when the app restarts**.
+`DAOs.java` holds one DAO per table (`UserDAO`, `RegistrationDAO`, `AgentDAO`, `TaxpayerDAO`, `IdInformationDAO`, `SpouseDAO`) using `PreparedStatement` and `ResultSet`. `Models.java` holds the row classes returned by the DAOs.
 
-## Registration ID generation
+## Database
 
-IDs are produced from a one-row counter table (`registration_id_counter`) so concurrent saves do not collide. See [`java-sql-translation.md`](java-sql-translation.md).
+`database/schema.sql` creates `bir_1904` with the five tables, `users`, and `id_sequence`; it is safe to re-run. `database/data.sql` seeds the sample rows, the sequence counters, and the initial login (password stored as a PBKDF2 hash). Load them in that order.
+
+## Reports
+
+`ReportGenerator` reads every table through the DAOs and builds a plain-text summary: record counts, registrations by taxpayer type, taxpayers by name category, relationship coverage, and a warning for registrations without an ID. The user can view it or save it to a `.txt` file.
+
+The `database/queries.sql` file holds the ten assignment queries (3 simple, 4 moderate, 3 difficult) and runs as standalone SQL.

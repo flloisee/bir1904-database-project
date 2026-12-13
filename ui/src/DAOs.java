@@ -1,7 +1,14 @@
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.security.spec.InvalidKeySpecException;
 import java.sql.*;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
 
 // registration_details and agent_information have a circular FK
 // (registration.agent_tin -> agent, agent.registration_id -> registration).
@@ -11,24 +18,107 @@ import java.util.List;
 
 class UserDAO {
 
-    /** Looks up a user by username and checks the password match in Java rather than in SQL. */
-    public User findByCredentials(String username, String password) throws SQLException {
-        String sql = "SELECT * FROM users WHERE username = ?";
-        try (Connection c = DBConnection.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setString(1, username);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) return null;
-                String storedPassword = rs.getString("password");
-                if (!storedPassword.equals(password)) return null;
-                return new User(rs.getString("username"), storedPassword,
-                                 rs.getString("full_name"), rs.getBoolean("is_admin"));
+    public enum LoginStatus { OK, BAD_CREDENTIALS, LOCKED }
+
+    public static final class LoginResult {
+        public final LoginStatus status;
+        public final User user;
+        public LoginResult(LoginStatus s, User u) { status = s; user = u; }
+    }
+
+    private static final int MAX_ATTEMPTS = 5;
+
+    /**
+     * Authenticates case-sensitively against the stored PBKDF2 hash and keeps the
+     * failure count in the database, so restarting the app does not reset the lockout.
+     * Five consecutive failures lock the account for five minutes.
+     */
+    public LoginResult login(String username, String password) throws SQLException {
+        try (Connection c = DBConnection.getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                LoginResult result = login(c, username, password);
+                c.commit();
+                return result;
+            } catch (SQLException | RuntimeException ex) {
+                c.rollback();
+                throw ex;
+            } finally {
+                c.setAutoCommit(true);
             }
         }
     }
 
+    private LoginResult login(Connection c, String username, String password)
+            throws SQLException {
+        // FOR UPDATE serializes concurrent attempts on the same account.
+        String sql =
+            "SELECT *, (locked_until IS NOT NULL AND locked_until > NOW()) AS is_locked " +
+            "FROM users WHERE BINARY username = ? FOR UPDATE";
+        boolean found = false, locked = false, admin = false;
+        int failed = 0;
+        String stored = null, fullName = null;
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, username);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    found    = true;
+                    locked   = rs.getBoolean("is_locked");
+                    stored   = rs.getString("password");
+                    fullName = rs.getString("full_name");
+                    admin    = rs.getBoolean("is_admin");
+                    failed   = rs.getInt("failed_attempts");
+                }
+            }
+        }
+
+        // Unknown username: same answer as a bad password, nothing to increment.
+        if (!found) {
+            System.err.println("Login failed for user: " + username);
+            return new LoginResult(LoginStatus.BAD_CREDENTIALS, null);
+        }
+        if (locked) {
+            System.err.println("Login failed for user: " + username);
+            return new LoginResult(LoginStatus.LOCKED, null);
+        }
+        if (!PasswordHash.verify(password, stored)) {
+            System.err.println("Login failed for user: " + username);
+            int attempts = failed + 1;
+            if (attempts >= MAX_ATTEMPTS) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE users SET failed_attempts=0, " +
+                        "locked_until=NOW() + INTERVAL 5 MINUTE WHERE BINARY username=?")) {
+                    ps.setString(1, username);
+                    ps.executeUpdate();
+                }
+                return new LoginResult(LoginStatus.LOCKED, null);
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE users SET failed_attempts=? WHERE BINARY username=?")) {
+                ps.setInt(1, attempts);
+                ps.setString(2, username);
+                ps.executeUpdate();
+            }
+            return new LoginResult(LoginStatus.BAD_CREDENTIALS, null);
+        }
+
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE users SET failed_attempts=0, locked_until=NULL " +
+                "WHERE BINARY username=?")) {
+            ps.setString(1, username);
+            ps.executeUpdate();
+        }
+        return new LoginResult(LoginStatus.OK, new User(username, stored, fullName, admin));
+    }
+
+    /** Kept for callers that only need the user (LoginDialog is moving to login()). */
+    public User findByCredentials(String username, String password) throws SQLException {
+        LoginResult result = login(username, password);
+        return result.status == LoginStatus.OK ? result.user : null;
+    }
+
     public boolean exists(String username) throws SQLException {
-        String sql = "SELECT 1 FROM users WHERE username = ?";
+        String sql = "SELECT 1 FROM users WHERE BINARY username = ?";
         try (Connection c = DBConnection.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, username);
@@ -42,20 +132,34 @@ class UserDAO {
 class RegistrationDAO {
 
     /**
-     * Generates the next registration_id in the format REG-XXXXXX.
-     * Matches the data file pattern: REG-000001 … REG-000020.
-     * SUBSTRING(registration_id, 5) extracts the numeric part
-     * (MySQL is 1-indexed → position 5 is after "REG-").
+     * Allocates the next registration_id (REG-XXXXXX) from the id_sequence table.
+     * A dedicated sequence never reuses a deleted ID and is safe under concurrent submits.
      */
     public String nextRegistrationId() throws SQLException {
+        try (Connection c = DBConnection.getConnection()) {
+            return nextRegistrationId(c);
+        }
+    }
+
+    String nextRegistrationId(Connection c) throws SQLException {
+        return String.format("REG-%06d", nextSequence(c, "registration"));
+    }
+
+    /** Atomically bumps seq_name on the caller's connection and returns the new value. */
+    static int nextSequence(Connection c, String seqName) throws SQLException {
         String sql =
-            "SELECT MAX(CAST(SUBSTRING(registration_id, 5) AS UNSIGNED)) " +
-            "FROM registration_details";
-        try (Connection c = DBConnection.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql);
+            "UPDATE id_sequence SET next_val = LAST_INSERT_ID(next_val + 1) " +
+            "WHERE seq_name = ?";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, seqName);
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException("id_sequence row missing for " + seqName);
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT LAST_INSERT_ID()");
              ResultSet rs = ps.executeQuery()) {
-            int max = (rs.next() && rs.getObject(1) != null) ? rs.getInt(1) : 0;
-            return String.format("REG-%06d", max + 1);
+            rs.next();
+            return rs.getInt(1);
         }
     }
 
@@ -96,14 +200,24 @@ class RegistrationDAO {
      * For a new registration WITH an agent, use insertWithAgent() instead.
      */
     public void insert(RegistrationDetails r) throws SQLException {
+        try (Connection c = DBConnection.getConnection()) {
+            insert(c, r);
+        }
+    }
+
+    void insert(Connection c, RegistrationDetails r) throws SQLException {
+        insertRegistration(c, r, r.getAgentTin());
+    }
+
+    private void insertRegistration(Connection c, RegistrationDetails r, String agentTin)
+            throws SQLException {
         String sql =
             "INSERT INTO registration_details " +
             "(registration_id, agent_tin, reg_date, taxpayer_type, purpose) " +
             "VALUES (?, ?, ?, ?, ?)";
-        try (Connection c = DBConnection.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, r.getRegistrationId());
-            setNullableStr(ps, 2, r.getAgentTin());
+            setNullableStr(ps, 2, agentTin);
             // reg_date is always today — read-only from the user's perspective
             ps.setDate(3, Date.valueOf(LocalDate.now()));
             ps.setString(4, r.getTaxpayerType());
@@ -113,68 +227,58 @@ class RegistrationDAO {
     }
 
     /**
-     * Atomically inserts registration_details + agent_information together
-     * using a single connection with FK checks disabled momentarily.
-     * This safely resolves the circular FK between the two tables.
-     *
-     * Insert order inside the transaction:
-     *   1. Disable FK checks on this session
-     *   2. INSERT registration_details  (agent_tin = agent's TIN)
-     *   3. INSERT agent_information     (registration_id = reg ID)
-     *   4. Re-enable FK checks
-     *   5. Commit
+     * Inserts registration_details + agent_information together using one
+     * connection with FK checks disabled momentarily (circular FK).
+     * Commits on success, rolls back on failure.
      */
     public void insertWithAgent(RegistrationDetails r, AgentInformation a)
             throws SQLException {
-        String sqlReg =
-            "INSERT INTO registration_details " +
-            "(registration_id, agent_tin, reg_date, taxpayer_type, purpose) " +
-            "VALUES (?, ?, ?, ?, ?)";
-        String sqlAgent =
-            "INSERT INTO agent_information " +
-            "(agent_tin, agent_name, agent_rdo, agent_address, " +
-            " agent_contact, agent_email, registration_id) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?)";
-
         try (Connection c = DBConnection.getConnection()) {
             c.setAutoCommit(false);
             try {
-                // Disable FK checks for this session only
-                try (Statement st = c.createStatement()) {
-                    st.execute("SET FOREIGN_KEY_CHECKS = 0");
-                }
-
-                try (PreparedStatement ps = c.prepareStatement(sqlReg)) {
-                    ps.setString(1, r.getRegistrationId());
-                    ps.setString(2, a.getAgentTin());   // store agent TIN immediately
-                    ps.setDate  (3, Date.valueOf(LocalDate.now()));
-                    ps.setString(4, r.getTaxpayerType());
-                    ps.setString(5, r.getPurpose());
-                    ps.executeUpdate();
-                }
-
-                try (PreparedStatement ps = c.prepareStatement(sqlAgent)) {
-                    ps.setString(1, a.getAgentTin());
-                    ps.setString(2, a.getAgentName());
-                    ps.setString(3, a.getAgentRdo());
-                    ps.setString(4, a.getAgentAddress());
-                    ps.setString(5, a.getAgentContact());
-                    ps.setString(6, a.getAgentEmail());
-                    ps.setString(7, r.getRegistrationId());
-                    ps.executeUpdate();
-                }
-
-                // Re-enable FK checks before committing
-                try (Statement st = c.createStatement()) {
-                    st.execute("SET FOREIGN_KEY_CHECKS = 1");
-                }
-
+                insertWithAgent(c, r, a);
                 c.commit();
             } catch (SQLException ex) {
                 c.rollback();
                 throw ex;
             } finally {
                 c.setAutoCommit(true);
+            }
+        }
+    }
+
+    /**
+     * Same two inserts on the caller's connection. Does not commit, roll back,
+     * close, or change auto-commit: the caller owns the transaction.
+     */
+    void insertWithAgent(Connection c, RegistrationDetails r, AgentInformation a)
+            throws SQLException {
+        String sqlAgent =
+            "INSERT INTO agent_information " +
+            "(agent_tin, agent_name, agent_rdo, agent_address, " +
+            " agent_contact, agent_email, registration_id) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?)";
+
+        // Disable FK checks for this session only
+        try (Statement st = c.createStatement()) {
+            st.execute("SET FOREIGN_KEY_CHECKS = 0");
+        }
+        try {
+            insertRegistration(c, r, a.getAgentTin());
+
+            try (PreparedStatement ps = c.prepareStatement(sqlAgent)) {
+                ps.setString(1, a.getAgentTin());
+                ps.setString(2, a.getAgentName());
+                ps.setString(3, a.getAgentRdo());
+                ps.setString(4, a.getAgentAddress());
+                ps.setString(5, a.getAgentContact());
+                ps.setString(6, a.getAgentEmail());
+                ps.setString(7, r.getRegistrationId());
+                ps.executeUpdate();
+            }
+        } finally {
+            try (Statement st = c.createStatement()) {
+                st.execute("SET FOREIGN_KEY_CHECKS = 1");
             }
         }
     }
@@ -191,7 +295,10 @@ class RegistrationDAO {
             ps.setString(2, r.getTaxpayerType());
             ps.setString(3, r.getPurpose());
             ps.setString(4, r.getRegistrationId());
-            ps.executeUpdate();
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException(
+                    "registration update affected 0 rows (stale or missing record)");
+            }
         }
     }
 
@@ -205,7 +312,10 @@ class RegistrationDAO {
         try (Connection c = DBConnection.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, id);
-            ps.executeUpdate();
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException(
+                    "registration delete affected 0 rows (stale or missing record)");
+            }
         }
     }
 
@@ -296,7 +406,9 @@ class AgentDAO {
             ps.setString(5, a.getAgentEmail());
             ps.setString(6, a.getRegistrationId());
             ps.setString(7, a.getAgentTin());
-            ps.executeUpdate();
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException("agent update affected 0 rows (stale or missing record)");
+            }
         }
     }
 
@@ -305,7 +417,9 @@ class AgentDAO {
         try (Connection c = DBConnection.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, tin);
-            ps.executeUpdate();
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException("agent delete affected 0 rows (stale or missing record)");
+            }
         }
     }
 
@@ -358,6 +472,12 @@ class TaxpayerDAO {
     }
 
     public void insert(TaxpayerInformation t) throws SQLException {
+        try (Connection c = DBConnection.getConnection()) {
+            insert(c, t);
+        }
+    }
+
+    void insert(Connection c, TaxpayerInformation t) throws SQLException {
         // Column order matches schema definition exactly:
         // registration_id, philsys_number, foreign_tin, residence, taxpayer_name,
         // name_category, birth_date, birth_place, local_address, foreign_address,
@@ -368,8 +488,7 @@ class TaxpayerDAO {
             " name_category, birth_date, birth_place, local_address, foreign_address, " +
             " arrival_date, gender, civil_status, contact_no, email, mother_name, father_name) " +
             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
-        try (Connection c = DBConnection.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
             bindTaxpayer(ps, t, false);
             ps.executeUpdate();
         }
@@ -387,7 +506,10 @@ class TaxpayerDAO {
         try (Connection c = DBConnection.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {
             bindTaxpayer(ps, t, true);
-            ps.executeUpdate();
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException(
+                    "taxpayer update affected 0 rows (stale or missing record)");
+            }
         }
     }
 
@@ -396,7 +518,10 @@ class TaxpayerDAO {
         try (Connection c = DBConnection.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, regId);
-            ps.executeUpdate();
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException(
+                    "taxpayer delete affected 0 rows (stale or missing record)");
+            }
         }
     }
 
@@ -416,7 +541,7 @@ class TaxpayerDAO {
         RegistrationDAO.setNullableStr (ps, o + 3,  t.getResidence());
         ps.setString                   (     o + 4,  t.getTaxpayerName());
         ps.setString                   (     o + 5,  t.getNameCategory());
-        ps.setDate                     (     o + 6,  Date.valueOf(t.getBirthDate()));
+        RegistrationDAO.setNullableDate(ps, o + 6,  t.getBirthDate());
         ps.setString                   (     o + 7,  t.getBirthPlace());
         ps.setString                   (     o + 8,  t.getLocalAddress());
         RegistrationDAO.setNullableStr (ps, o + 9,  t.getForeignAddress());
@@ -486,12 +611,17 @@ class IdInformationDAO {
     }
 
     public void insert(IdInformation id) throws SQLException {
+        try (Connection c = DBConnection.getConnection()) {
+            insert(c, id);
+        }
+    }
+
+    void insert(Connection c, IdInformation id) throws SQLException {
         String sql =
             "INSERT INTO id_information " +
             "(id_number, id_type, id_effective, id_expiry, registration_id) " +
             "VALUES (?, ?, ?, ?, ?)";
-        try (Connection c = DBConnection.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
             bindId(ps, id);
             ps.executeUpdate();
         }
@@ -505,11 +635,14 @@ class IdInformationDAO {
         try (Connection c = DBConnection.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, id.getIdType());
-            ps.setDate  (2, Date.valueOf(id.getIdEffective()));
+            RegistrationDAO.setNullableDate(ps, 2, id.getIdEffective());
             RegistrationDAO.setNullableDate(ps, 3, id.getIdExpiry());
             ps.setString(4, id.getRegistrationId());
             ps.setString(5, id.getIdNumber());
-            ps.executeUpdate();
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException(
+                    "ID update affected 0 rows (stale or missing record)");
+            }
         }
     }
 
@@ -518,7 +651,10 @@ class IdInformationDAO {
         try (Connection c = DBConnection.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, idNumber);
-            ps.executeUpdate();
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException(
+                    "ID delete affected 0 rows (stale or missing record)");
+            }
         }
     }
 
@@ -535,7 +671,7 @@ class IdInformationDAO {
     private void bindId(PreparedStatement ps, IdInformation id) throws SQLException {
         ps.setString(1, id.getIdNumber());
         ps.setString(2, id.getIdType());
-        ps.setDate  (3, Date.valueOf(id.getIdEffective()));
+        RegistrationDAO.setNullableDate(ps, 3, id.getIdEffective());
         RegistrationDAO.setNullableDate(ps, 4, id.getIdExpiry());
         ps.setString(5, id.getRegistrationId());
     }
@@ -585,7 +721,10 @@ class SpouseDAO {
         try (Connection c = DBConnection.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, spouseId);
-            ps.executeUpdate();
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException(
+                    "spouse delete affected 0 rows (stale or missing record)");
+            }
         }
     }
 
@@ -601,13 +740,18 @@ class SpouseDAO {
     }
 
     public void insert(SpouseInformation s) throws SQLException {
+        try (Connection c = DBConnection.getConnection()) {
+            insert(c, s);
+        }
+    }
+
+    void insert(Connection c, SpouseInformation s) throws SQLException {
         String sql =
             "INSERT INTO spouse_information " +
             "(spouse_id, spouse_employment, spouse_name, spouse_tin, " +
             " spouse_employer_name, spouse_employer_tin, registration_id) " +
             "VALUES (?, ?, ?, ?, ?, ?, ?)";
-        try (Connection c = DBConnection.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
             bindSpouse(ps, s);
             ps.executeUpdate();
         }
@@ -630,7 +774,10 @@ class SpouseDAO {
             RegistrationDAO.setNullableStr(ps, 4, s.getSpouseEmployerName());
             RegistrationDAO.setNullableStr(ps, 5, s.getSpouseEmployerTin());
             ps.setString(6, s.getSpouseId());   // WHERE uses PK, not FK
-            ps.executeUpdate();
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException(
+                    "spouse update affected 0 rows (stale or missing record)");
+            }
         }
     }
 
@@ -639,25 +786,25 @@ class SpouseDAO {
         try (Connection c = DBConnection.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, regId);
-            ps.executeUpdate();
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException(
+                    "spouse delete affected 0 rows (stale or missing record)");
+            }
         }
     }
 
     /**
-     * Generates the next spouse_id in the format SP-XXXXXX.
-     * Data sample: SP-000001 … SP-000010, so SUBSTRING(spouse_id, 4) extracts
-     * the numeric part (1-indexed in MySQL → position 4 = after "SP-").
+     * Allocates the next spouse_id (SP-XXXXXX) from the id_sequence table.
+     * The sequence never reuses a deleted ID and is safe under concurrent submits.
      */
     public String nextSpouseId() throws SQLException {
-        String sql =
-            "SELECT MAX(CAST(SUBSTRING(spouse_id, 4) AS UNSIGNED)) " +
-            "FROM spouse_information";
-        try (Connection c = DBConnection.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            int max = (rs.next() && rs.getObject(1) != null) ? rs.getInt(1) : 0;
-            return String.format("SP-%06d", max + 1);
+        try (Connection c = DBConnection.getConnection()) {
+            return nextSpouseId(c);
         }
+    }
+
+    String nextSpouseId(Connection c) throws SQLException {
+        return String.format("SP-%06d", RegistrationDAO.nextSequence(c, "spouse"));
     }
 
     private void bindSpouse(PreparedStatement ps, SpouseInformation s) throws SQLException {
@@ -680,5 +827,56 @@ class SpouseDAO {
             rs.getString("spouse_employer_tin"),
             rs.getString("registration_id")
         );
+    }
+}
+
+/**
+ * PBKDF2WithHmacSHA256 password hashing.
+ * Stored format: pbkdf2$&lt;iterations&gt;$&lt;base64 salt&gt;$&lt;base64 hash&gt;
+ * Plaintext passwords are never accepted.
+ */
+final class PasswordHash {
+
+    private static final int    ITERATIONS = 210000;
+    private static final int    SALT_BYTES = 16;
+    private static final int    KEY_BITS   = 256;
+    private static final String PREFIX     = "pbkdf2$";
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private PasswordHash() {}
+
+    static String hash(String pw) {
+        byte[] salt = new byte[SALT_BYTES];
+        RANDOM.nextBytes(salt);
+        byte[] key = derive(pw, salt, ITERATIONS, KEY_BITS);
+        return PREFIX + ITERATIONS + "$" +
+               Base64.getEncoder().encodeToString(salt) + "$" +
+               Base64.getEncoder().encodeToString(key);
+    }
+
+    static boolean verify(String pw, String stored) {
+        if (pw == null || stored == null) return false;
+        String[] parts = stored.split("\\$");
+        if (parts.length != 4 || !"pbkdf2".equals(parts[0])) return false;
+        try {
+            int iterations = Integer.parseInt(parts[1]);
+            byte[] salt     = Base64.getDecoder().decode(parts[2]);
+            byte[] expected = Base64.getDecoder().decode(parts[3]);
+            if (iterations <= 0 || salt.length == 0 || expected.length == 0) return false;
+            byte[] actual = derive(pw, salt, iterations, expected.length * 8);
+            return MessageDigest.isEqual(expected, actual);
+        } catch (IllegalArgumentException ex) {
+            return false; // malformed base64 or iteration count
+        }
+    }
+
+    private static byte[] derive(String pw, byte[] salt, int iterations, int bits) {
+        try {
+            SecretKeyFactory f = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
+            return f.generateSecret(new PBEKeySpec(pw.toCharArray(), salt, iterations, bits))
+                    .getEncoded();
+        } catch (NoSuchAlgorithmException | InvalidKeySpecException ex) {
+            throw new IllegalStateException("PBKDF2WithHmacSHA256 unavailable", ex);
+        }
     }
 }

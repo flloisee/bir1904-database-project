@@ -1,4 +1,6 @@
 import java.io.*;
+import java.nio.file.Files;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.*;
 import java.util.Properties;
 import javax.swing.*;
@@ -16,6 +18,9 @@ import java.awt.*;
 public class DBConnection {
 
     private static final String PROPS_FILE = "db.properties";
+
+    private static final String DEFAULT_URL =
+        "jdbc:mysql://localhost:3306/bir_1904?useSSL=false&serverTimezone=Asia/Manila&allowPublicKeyRetrieval=true";
 
     // Cached after the first successful connection attempt.
     private static String cachedUrl;
@@ -50,6 +55,18 @@ public class DBConnection {
 
     // -------------------------------------------------------------------------
 
+    /** Appends connect/socket timeouts to a JDBC URL unless it already sets them. */
+    private static String withTimeouts(String url) {
+        StringBuilder extra = new StringBuilder();
+        if (!url.contains("connectTimeout=")) extra.append("connectTimeout=5000");
+        if (!url.contains("socketTimeout=")) {
+            if (extra.length() > 0) extra.append('&');
+            extra.append("socketTimeout=10000");
+        }
+        if (extra.length() == 0) return url;
+        return url + (url.contains("?") ? "&" : "?") + extra;
+    }
+
     private static File resolvePropsFile() {
         // 1. current working directory
         File f = new File(PROPS_FILE);
@@ -78,7 +95,7 @@ public class DBConnection {
             } catch (IOException ex) {
                 throw new SQLException("Could not read " + f.getAbsolutePath() + ": " + ex.getMessage(), ex);
             }
-            cachedUrl  = p.getProperty("db.url",      "jdbc:mysql://localhost:3306/bir_1904?useSSL=false&serverTimezone=Asia/Manila&allowPublicKeyRetrieval=true");
+            cachedUrl  = withTimeouts(p.getProperty("db.url", DEFAULT_URL));
             cachedUser = p.getProperty("db.user",     "root");
             cachedPass = p.getProperty("db.password", "");
         } else {
@@ -182,8 +199,8 @@ public class DBConnection {
                 return;
             }
 
-            String url = "jdbc:mysql://" + host + ":" + port + "/" + db
-                + "?useSSL=false&serverTimezone=Asia/Manila&allowPublicKeyRetrieval=true";
+            String url = withTimeouts("jdbc:mysql://" + host + ":" + port + "/" + db
+                + "?useSSL=false&serverTimezone=Asia/Manila&allowPublicKeyRetrieval=true");
 
             statusLabel.setForeground(UITheme.MUTED);
             statusLabel.setText("Testing connection…");
@@ -200,6 +217,16 @@ public class DBConnection {
                     p.setProperty("db.password", pass);
                     try (FileOutputStream out = new FileOutputStream(propsFile)) {
                         p.store(out, "BIR Form 1904 - database credentials");
+                    }
+                    try {
+                        Files.setPosixFilePermissions(propsFile.toPath(),
+                            PosixFilePermissions.fromString("rw-------"));
+                    } catch (UnsupportedOperationException ex) {
+                        // Non-POSIX filesystem (e.g. Windows) — nothing to set.
+                    } catch (IOException ex) {
+                        statusLabel.setForeground(UITheme.DANGER);
+                        statusLabel.setText("Could not secure db.properties: " + ex.getMessage());
+                        return;
                     }
                     cachedUrl  = url;
                     cachedUser = user;

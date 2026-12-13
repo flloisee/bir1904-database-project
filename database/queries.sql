@@ -116,7 +116,8 @@ SELECT
     rd.registration_id,
     rd.taxpayer_type,
     COUNT(ii.id_number) AS total_ids,
-    SUM(CASE WHEN ii.id_expiry IS NULL
+    SUM(CASE WHEN ii.id_number IS NULL THEN 0
+             WHEN ii.id_expiry IS NULL
               OR ii.id_expiry >= CURDATE() THEN 1 ELSE 0 END) AS valid_ids,
     SUM(CASE WHEN ii.id_expiry IS NOT NULL
              AND ii.id_expiry <  CURDATE() THEN 1 ELSE 0 END) AS expired_ids
@@ -146,7 +147,7 @@ JOIN registration_details AS rd
     ON ti.registration_id = rd.registration_id
 LEFT JOIN id_information AS ii
     ON ti.registration_id = ii.registration_id
-WHERE rd.taxpayer_type = 'Foreign National'
+WHERE rd.taxpayer_type IN ('Foreign National', 'One-time Foreign')
 GROUP BY
     ti.registration_id,
     ti.taxpayer_name,

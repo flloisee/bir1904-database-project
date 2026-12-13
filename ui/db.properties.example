@@ -1,0 +1,4 @@
+# Copy to db.properties and fill in real values; the app's setup dialog creates db.properties on first run.
+db.url=jdbc:mysql://localhost:3306/bir_1904?useSSL=false&serverTimezone=Asia/Manila&allowPublicKeyRetrieval=true&connectTimeout=5000&socketTimeout=10000
+db.user=your_mysql_user
+db.password=your_mysql_password
